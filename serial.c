@@ -1,0 +1,171 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <omp.h>
+#define MAX_LINE 4096
+
+
+int c, d, s;
+double **matrix;
+
+void read_file(char *file) {
+    FILE *f = fopen(file, "r");
+
+    if (f == NULL) {
+        printf("Error opening file\n");
+        exit(1);
+    }
+
+    char line[MAX_LINE];
+    int count = 0;
+
+    while (fgets(line, MAX_LINE, f) != NULL) {
+
+        if (count == 0) {
+            char *cab = strtok(line, " ");
+            char *doc = strtok(NULL, " ");
+            char *sub = strtok(NULL, " ");
+
+            c = atoi(cab);
+            d = atoi(doc);
+            s = atoi(sub);
+
+            matrix = (double **)malloc(d * sizeof(double *));
+
+            for (int i = 0; i < d; i++) {
+                matrix[i] = (double *)malloc(s * sizeof(double));
+            }
+        }
+        else {
+            char *id = strtok(line, " ");
+            int id_int = atoi(id);
+
+            for (int i = 0; i < s; i++) {
+                char *score_s = strtok(NULL, " "); 
+                double score = atof(score_s);
+
+                matrix[id_int][i] = score;
+            }
+
+        }
+
+        count++;
+    }
+
+    
+}
+
+int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
+    int changed = 0;
+    for (int i = 0; i < d; i++) {
+        double min_dist = 100000000;
+        int best_cab = -1;
+
+        for (int j = 0; j < c; j++) {
+            double dist = 0.0;
+
+            for (int k = 0; k < s; k++) {
+                dist += (matrix[i][k] - cabinet_sub[j][k]) * (matrix[i][k] - cabinet_sub[j][k]);
+            }
+
+            if (dist < min_dist || best_cab == -1) {
+                min_dist = dist;
+                best_cab = j;
+            }
+        }
+
+        if (best_cab != cabinet_doc[i]) {
+            cabinet_doc[i] = best_cab;
+            changed = 1;
+        }
+    }
+
+    return changed;
+}
+
+
+void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
+    int count_cab[c];
+
+    for (int i = 0; i < c; i++) {
+
+        count_cab[i] = 0;
+
+        for (int j = 0; j < s; j++)
+            cabinet_sub[i][j] = 0.0;
+    }
+    // count documents per cabinet
+    for (int i = 0; i < d; i++)
+        count_cab[cabinet_doc[i]]++;
+
+    // sum scores
+    for (int i = 0; i < d; i++)
+        for (int j = 0; j < s; j++)
+            cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+
+    // divide by count
+    for (int i = 0; i < c; i++) {
+
+        for (int j = 0; j < s; j++) {
+            
+            if (count_cab[i] > 0) {
+                cabinet_sub[i][j] /= count_cab[i];
+            }
+            else {
+                cabinet_sub[i][j] = 0.0;
+            }
+        }
+    }
+}
+
+
+void determine_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
+    update_centroids(cabinet_sub, cabinet_doc);
+
+    while (1) {
+        int changed = 0;
+        
+        changed = new_cab_doc(cabinet_sub, cabinet_doc);
+
+        if (changed == 0) {
+            break;
+        }
+
+        update_centroids(cabinet_sub, cabinet_doc);
+    }
+}
+
+
+
+int main(int argc, char *argv[]) {
+    char *file = argv[1];
+    double exec_time = 0.0;
+
+    read_file(file);
+
+    int cabinet_doc[d];
+
+    for (int i = 0; i < d; i++) {
+        cabinet_doc[i] = i % c;
+    }
+
+    double cabinet_sub[c][s];
+
+    exec_time = -omp_get_wtime();
+
+    determine_cab_doc(cabinet_sub, cabinet_doc);
+
+    exec_time += omp_get_wtime();
+    fprintf(stderr, "%.1fs\n", exec_time);
+
+    FILE *fout = fopen("output.txt", "w");
+    for (int i = 0; i < d; i++) {
+        printf("%d\n", cabinet_doc[i]);
+        fprintf(fout, "%d\n", cabinet_doc[i]);
+    }
+
+    fclose(fout);
+
+    return 0;
+}
