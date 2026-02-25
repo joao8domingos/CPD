@@ -88,6 +88,7 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
 void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int count_cab[c];
 
+    /*
     for (int i = 0; i < c; i++) {
 
         count_cab[i] = 0;
@@ -95,26 +96,35 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
         for (int j = 0; j < s; j++)
             cabinet_sub[i][j] = 0.0;
     }
+    */
+
+   memset(count_cab, 0, c * sizeof(int));
+   memset(cabinet_sub, 0, c * s * sizeof(double));
+
     // count documents per cabinet
-    for (int i = 0; i < d; i++)
-        count_cab[cabinet_doc[i]]++;
+    //for (int i = 0; i < d; i++)
+        //count_cab[cabinet_doc[i]]++;
 
     // sum scores
-    for (int i = 0; i < d; i++)
-        for (int j = 0; j < s; j++)
+    for (int i = 0; i < d; i++) {
+        count_cab[cabinet_doc[i]]++;
+
+        for (int j = 0; j < s; j++) {
             cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+        }
+    }
 
     // divide by count
     for (int i = 0; i < c; i++) {
 
+        if (count_cab[i] == 0) {
+            continue;
+        }
+
+        double inv = 1.0 / count_cab[i];
+
         for (int j = 0; j < s; j++) {
-            
-            if (count_cab[i] > 0) {
-                cabinet_sub[i][j] /= count_cab[i];
-            }
-            else {
-                cabinet_sub[i][j] = 0.0;
-            }
+            cabinet_sub[i][j] *= inv;
         }
     }
 }
@@ -146,13 +156,13 @@ int main(int argc, char *argv[]) {
 
     int cabinet_doc[d];
 
+    exec_time = -omp_get_wtime();
+
     for (int i = 0; i < d; i++) {
         cabinet_doc[i] = i % c;
     }
 
     double cabinet_sub[c][s];
-
-    exec_time = -omp_get_wtime();
 
     determine_cab_doc(cabinet_sub, cabinet_doc);
 
@@ -160,9 +170,11 @@ int main(int argc, char *argv[]) {
     fprintf(stderr, "%.1fs\n", exec_time);
 
     FILE *fout = fopen("output.txt", "w");
+
     for (int i = 0; i < d; i++) {
         printf("%d\n", cabinet_doc[i]);
         fprintf(fout, "%d\n", cabinet_doc[i]);
+        
     }
 
     fclose(fout);
