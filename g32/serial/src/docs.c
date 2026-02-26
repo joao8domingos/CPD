@@ -3,6 +3,7 @@
 #include <string.h>
 #include <limits.h>
 #include <omp.h>
+#include <float.h>
 #define MAX_LINE 4096
 
 
@@ -58,15 +59,19 @@ void read_file(char *file) {
 
 int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int changed = 0;
+    double diff;
+
     for (int i = 0; i < d; i++) {
-        double min_dist = 100000000;
+        double min_dist = DBL_MAX;
         int best_cab = -1;
 
         for (int j = 0; j < c; j++) {
             double dist = 0.0;
 
             for (int k = 0; k < s; k++) {
-                dist += (matrix[i][k] - cabinet_sub[j][k]) * (matrix[i][k] - cabinet_sub[j][k]);
+                diff = matrix[i][k] - cabinet_sub[j][k];
+                //dist += (matrix[i][k] - cabinet_sub[j][k]) * (matrix[i][k] - cabinet_sub[j][k]);
+                dist += diff * diff;
             }
 
             if (dist < min_dist || best_cab == -1) {
@@ -88,22 +93,8 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
 void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int count_cab[c];
 
-    /*
-    for (int i = 0; i < c; i++) {
-
-        count_cab[i] = 0;
-
-        for (int j = 0; j < s; j++)
-            cabinet_sub[i][j] = 0.0;
-    }
-    */
-
    memset(count_cab, 0, c * sizeof(int));
    memset(cabinet_sub, 0, c * s * sizeof(double));
-
-    // count documents per cabinet
-    //for (int i = 0; i < d; i++)
-        //count_cab[cabinet_doc[i]]++;
 
     // sum scores
     for (int i = 0; i < d; i++) {
@@ -169,15 +160,15 @@ int main(int argc, char *argv[]) {
     exec_time += omp_get_wtime();
     fprintf(stderr, "%.1fs\n", exec_time);
 
-    FILE *fout = fopen("output.txt", "w");
+    //FILE *fout = fopen("output.txt", "w");
 
     for (int i = 0; i < d; i++) {
         printf("%d\n", cabinet_doc[i]);
-        fprintf(fout, "%d\n", cabinet_doc[i]);
+        //fprintf(fout, "%d\n", cabinet_doc[i]);
         
     }
 
-    fclose(fout);
+    //fclose(fout);
 
     return 0;
 }
