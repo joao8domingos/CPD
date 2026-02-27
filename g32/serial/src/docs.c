@@ -32,10 +32,14 @@ void read_file(char *file) {
             d = atoi(doc);
             s = atoi(sub);
 
-            matrix = (double **)malloc(d * sizeof(double *));
+            // Coalescent memory allocation
+            matrix = malloc(d * sizeof(double *));
 
-            for (int i = 0; i < d; i++) {
-                matrix[i] = (double *)malloc(s * sizeof(double));
+            matrix[0] = malloc(d * s * sizeof(double));
+
+            for (int i = 1; i < d; i++)
+            {
+                matrix[i] = matrix[0] + i * s;
             }
         }
         else {
