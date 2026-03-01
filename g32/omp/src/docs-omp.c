@@ -63,9 +63,8 @@ void read_file(char *file) {
 
 int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int changed = 0;
-    double diff;
 
-    #pragma omp parallel for reduction(+:changed)
+    #pragma omp parallel for reduction(|:changed)
     for (int i = 0; i < d; i++) {
         double min_dist = DBL_MAX;
         int best_cab = -1;
@@ -74,7 +73,7 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
             double dist = 0.0;
 
             for (int k = 0; k < s; k++) {
-                diff = matrix[i][k] - cabinet_sub[j][k];
+                double diff = matrix[i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
             }
 
