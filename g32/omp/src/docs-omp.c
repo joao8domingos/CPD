@@ -64,7 +64,7 @@ void read_file(char *file) {
 int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int changed = 0;
 
-    #pragma omp parallel for reduction(|:changed)
+    #pragma omp parallel for schedule(static) reduction(|:changed)
     for (int i = 0; i < d; i++) {
         double min_dist = DBL_MAX;
         int best_cab = -1;
