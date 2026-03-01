@@ -164,15 +164,15 @@ int main(int argc, char *argv[]) {
     exec_time += omp_get_wtime();
     fprintf(stderr, "%.1fs\n", exec_time);
 
-    //FILE *fout = fopen("output.txt", "w");
+    FILE *fout = fopen("output.txt", "w");
 
     for (int i = 0; i < d; i++) {
         printf("%d\n", cabinet_doc[i]);
-        //fprintf(fout, "%d\n", cabinet_doc[i]);
+        fprintf(fout, "%d\n", cabinet_doc[i]);
         
     }
 
-    //fclose(fout);
+    fclose(fout);
 
     return 0;
 }
