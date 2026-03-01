@@ -148,6 +148,8 @@ int main(int argc, char *argv[]) {
     char *file = argv[1];
     double exec_time = 0.0;
 
+    printf("Number of processors: %d\n", omp_get_num_procs());
+
     read_file(file);
 
     int cabinet_doc[d];
