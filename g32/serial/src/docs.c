@@ -4,7 +4,7 @@
 #include <limits.h>
 #include <omp.h>
 #include <float.h>
-#define MAX_LINE 4096
+#define MAX_LINE 65536
 
 
 int c, d, s;
@@ -63,7 +63,6 @@ void read_file(char *file) {
 
 int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int changed = 0;
-    double diff;
 
     for (int i = 0; i < d; i++) {
         double min_dist = DBL_MAX;
@@ -72,8 +71,9 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
         for (int j = 0; j < c; j++) {
             double dist = 0.0;
 
+            #pragma omp simd reduction(+:dist)
             for (int k = 0; k < s; k++) {
-                diff = matrix[i][k] - cabinet_sub[j][k];
+                double diff = matrix[i][k] - cabinet_sub[j][k];
                 //dist += (matrix[i][k] - cabinet_sub[j][k]) * (matrix[i][k] - cabinet_sub[j][k]);
                 dist += diff * diff;
             }
@@ -102,10 +102,14 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
 
     // sum scores
     for (int i = 0; i < d; i++) {
-        count_cab[cabinet_doc[i]]++;
+        //count_cab[cabinet_doc[i]]++;
+        int cab = cabinet_doc[i];
+        count_cab[cab]++;
 
+        #pragma omp simd
         for (int j = 0; j < s; j++) {
-            cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+            //cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+            cabinet_sub[cab][j] += matrix[i][j];
         }
     }
 
@@ -118,6 +122,7 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
 
         double inv = 1.0 / count_cab[i];
 
+        #pragma omp simd
         for (int j = 0; j < s; j++) {
             cabinet_sub[i][j] *= inv;
         }
@@ -144,6 +149,12 @@ void determine_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
 
 
 int main(int argc, char *argv[]) {
+
+    if (argc < 2) {
+        fprintf(stderr, "Usage: %s <input_file>\n", argv[0]);
+        exit(1);
+    }
+
     char *file = argv[1];
     double exec_time = 0.0;
 
