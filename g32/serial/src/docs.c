@@ -58,7 +58,7 @@ void read_file(char *file) {
         count++;
     }
 
-    
+    fclose(f);
 }
 
 int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
@@ -149,9 +149,9 @@ int main(int argc, char *argv[]) {
 
     read_file(file);
 
-    int cabinet_doc[d];
-
     exec_time = -omp_get_wtime();
+
+    int cabinet_doc[d];
 
     for (int i = 0; i < d; i++) {
         cabinet_doc[i] = i % c;
