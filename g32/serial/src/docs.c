@@ -78,7 +78,7 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
                 dist += diff * diff;
             }
 
-            if (dist < min_dist || best_cab == -1) {
+            if (dist < min_dist) {
                 min_dist = dist;
                 best_cab = j;
             }
