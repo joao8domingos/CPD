@@ -72,6 +72,7 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
         for (int j = 0; j < c; j++) {
             double dist = 0.0;
 
+            #pragma omp simd reduction(+:dist)
             for (int k = 0; k < s; k++) {
                 double diff = matrix[i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
@@ -100,17 +101,20 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
    memset(cabinet_sub, 0, c * s * sizeof(double));
 
     // sum scores
+    #pragma omp parallel for reduction(+:count_cab[:c])
     for (int i = 0; i < d; i++) {
 
+        //#pragma omp atomic
         count_cab[cabinet_doc[i]]++;
 
         for (int j = 0; j < s; j++) {
+            #pragma omp atomic
             cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
         }
     }
 
     // divide by count
-    #pragma omp parallel for 
+    #pragma omp parallel for schedule(static)
     for (int i = 0; i < c; i++) {
 
         if (count_cab[i] == 0) {
@@ -119,6 +123,7 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
 
         double inv = 1.0 / count_cab[i];
 
+        #pragma omp simd
         for (int j = 0; j < s; j++) {
             cabinet_sub[i][j] *= inv;
         }
@@ -148,7 +153,7 @@ int main(int argc, char *argv[]) {
     char *file = argv[1];
     double exec_time = 0.0;
 
-    printf("Number of processors: %d\n", omp_get_num_procs());
+    //printf("Number of processors: %d\n", omp_get_num_procs());
 
     read_file(file);
 
@@ -156,7 +161,7 @@ int main(int argc, char *argv[]) {
 
     exec_time = -omp_get_wtime();
 
-    #pragma omp parallel for
+    #pragma omp parallel for schedule(static)
         for (int i = 0; i < d; i++) 
             cabinet_doc[i] = i % c;
         
