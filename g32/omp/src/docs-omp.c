@@ -4,7 +4,7 @@
 #include <limits.h>
 #include <omp.h>
 #include <float.h>
-#define MAX_LINE 4096
+#define MAX_LINE 65536
 
 
 int c, d, s;
@@ -58,6 +58,8 @@ void read_file(char *file) {
         count++;
     }
 
+    fclose(f);
+
     
 }
 
@@ -78,7 +80,7 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
                 dist += diff * diff;
             }
 
-            if (dist < min_dist || best_cab == -1) {
+            if (dist < min_dist) {
                 min_dist = dist;
                 best_cab = j;
             }
@@ -92,7 +94,6 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
 
     return changed;
 }
-
 
 void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
     int count_cab[c];
@@ -150,6 +151,12 @@ void determine_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
 
 
 int main(int argc, char *argv[]) {
+
+    if (argc < 2) {
+        fprintf(stderr, "Usage: %s <input_file>\n", argv[0]);
+        exit(1);
+    }
+
     char *file = argv[1];
     double exec_time = 0.0;
 
