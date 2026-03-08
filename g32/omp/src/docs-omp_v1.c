@@ -66,7 +66,7 @@ void read_file(char *file) {
 void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
     int local_changed = 0;
 
-    #pragma omp for schedule(static) reduction(|:*changed)
+    #pragma omp for schedule(static)
     for (int i = 0; i < d; i++) {
         double min_dist = DBL_MAX;
         int best_cab = -1;
@@ -78,6 +78,12 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
             for (int k = 0; k < s; k++) {
                 double diff = matrix[i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
+                /*
+                if (dist > min_dist) {
+                    break;
+                }
+                */
+                
             }
 
             if (dist < min_dist) {
@@ -88,20 +94,24 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
 
         if (best_cab != cabinet_doc[i]) {
             cabinet_doc[i] = best_cab;
-            *changed = 1;
+            local_changed = 1;
         }
     }
+
+    //printf("thread %d local_changed=%d\n", omp_get_thread_num(), local_changed);
+
+    #pragma omp atomic update
+    *changed |= local_changed;
 
     //return local_changed;
 }
 
 void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_cab[c]) {
-    //int count_cab[c];
-
     #pragma omp single 
     {
     memset(count_cab, 0, c * sizeof(int));
     memset(cabinet_sub, 0, c * s * sizeof(double));
+
     }
 
     // sum scores
@@ -116,6 +126,9 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
             cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
         }
     }
+
+    //printf("thread %d calling update_centroids 4\n", omp_get_thread_num());
+    //fflush(stdout);
 
     // divide by count
     #pragma omp for schedule(static)
@@ -132,25 +145,10 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
             cabinet_sub[i][j] *= inv;
         }
     }
+
+    //printf("thread %d calling update_centroids 5\n", omp_get_thread_num());
+    //fflush(stdout);
 }
-
-/*
-void determine_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int count_cab[c]) {
-    update_centroids(cabinet_sub, cabinet_doc, count_cab);
-
-    while (1) {
-        int changed = 0;
-        
-        changed = new_cab_doc(cabinet_sub, cabinet_doc);
-
-        if (changed == 0) {
-            break;
-        }
-
-        update_centroids(cabinet_sub, cabinet_doc, count_cab);
-    }
-}
-*/
 
 
 
@@ -164,16 +162,18 @@ int main(int argc, char *argv[]) {
     char *file = argv[1];
     double exec_time = 0.0;
 
-    //printf("Number of processors: %d\n", omp_get_num_procs());
-
     read_file(file);
 
-    int cabinet_doc[d];
+    //int cabinet_doc[d];
 
     exec_time = -omp_get_wtime();
 
-    double cabinet_sub[c][s];
-    int count_cab[c];
+    //double cabinet_sub[c][s];
+    //int count_cab[c];
+
+    int *cabinet_doc = malloc(d * sizeof(int));
+    int *count_cab = calloc(c, sizeof(int));
+    double (*cabinet_sub)[s] = calloc(c * s, sizeof(double));
 
     int changed = 1;
 
@@ -184,27 +184,43 @@ int main(int argc, char *argv[]) {
         for (int i = 0; i < d; i++) 
             cabinet_doc[i] = i % c;
         
+        //printf("thread %d calling update_centroids\n", omp_get_thread_num());
+        //fflush(stdout);
 
-        //determine_cab_doc(cabinet_sub, cabinet_doc, count_cab);
         update_centroids(cabinet_sub, cabinet_doc, count_cab);
-
         
         while (changed) {
-            #pragma omp single
-            changed = 0;
+            //printf("thread %d before changed = %d\n", omp_get_thread_num(), changed);
+            //fflush(stdout);
 
+            #pragma omp barrier
+
+            #pragma omp single
+            {
+            changed = 0;
+            //printf("entrei changed = %d\n", changed);
+            }
+
+            //printf("thread %d calling new_cab_doc\n", omp_get_thread_num());
             new_cab_doc(cabinet_sub, cabinet_doc, &changed);
 
+            #pragma omp barrier
 
+            //printf("thread %d after new_cab_doc changed = %d\n", omp_get_thread_num(), changed);
 
-            if (changed)
+            if (changed) {
                 update_centroids(cabinet_sub, cabinet_doc, count_cab);
+            }
         }
 
     }
 
     exec_time += omp_get_wtime();
     fprintf(stderr, "%.1fs\n", exec_time);
+
+    //free(cabinet_doc);
+    //free(cabinet_sub);
+    //free(count_cab);
 
     FILE *fout = fopen("output.txt", "w");
 
