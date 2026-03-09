@@ -66,7 +66,7 @@ void read_file(char *file) {
 void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
     int local_changed = 0;
 
-    #pragma omp for schedule(static)
+    #pragma omp for schedule(guided) nowait  //schedule(static)
     for (int i = 0; i < d; i++) {
         double min_dist = DBL_MAX;
         int best_cab = -1;
@@ -78,11 +78,13 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
             for (int k = 0; k < s; k++) {
                 double diff = matrix[i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
+                
                 /*
                 if (dist > min_dist) {
                     break;
                 }
-                */
+                */ 
+                
                 
             }
 
@@ -107,12 +109,25 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
 }
 
 void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_cab[c]) {
+    /*
     #pragma omp single 
     {
     memset(count_cab, 0, c * sizeof(int));
     memset(cabinet_sub, 0, c * s * sizeof(double));
 
     }
+    */
+
+    #pragma omp sections
+    {
+        #pragma omp section
+        memset(count_cab, 0, c * sizeof(int));
+
+        #pragma omp section
+        memset(cabinet_sub, 0, c * s * sizeof(double));
+    }
+    
+
 
     // sum scores
     #pragma omp for reduction(+:count_cab[:c])
@@ -149,6 +164,10 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
     //printf("thread %d calling update_centroids 5\n", omp_get_thread_num());
     //fflush(stdout);
 }
+
+
+
+
 
 
 
