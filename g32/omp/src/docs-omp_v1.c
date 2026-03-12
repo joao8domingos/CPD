@@ -126,17 +126,34 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
 
 
     // sum scores
-    #pragma omp for reduction(+:count_cab[:c])
-    for (int i = 0; i < d; i++) {
+    if (c > 10000) {
+        #pragma omp for reduction(+:count_cab[:c])
+        for (int i = 0; i < d; i++) {
 
-        //#pragma omp atomic
-        count_cab[cabinet_doc[i]]++;
+            //#pragma omp atomic
+            count_cab[cabinet_doc[i]]++;
 
-        for (int j = 0; j < s; j++) {
-            #pragma omp atomic
-            cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+            for (int j = 0; j < s; j++) {
+                #pragma omp atomic
+                cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+            }
         }
     }
+    
+    else {
+        #pragma omp for
+        for (int i = 0; i < d; i++) {
+
+            #pragma omp atomic
+            count_cab[cabinet_doc[i]]++;
+
+            for (int j = 0; j < s; j++) {
+                #pragma omp atomic
+                cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+            }
+        }
+    }
+    
 
     // divide by count
     #pragma omp for schedule(static)
