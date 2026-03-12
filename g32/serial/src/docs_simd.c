@@ -1,0 +1,228 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <omp.h>
+#include <float.h>
+#include <immintrin.h>
+#define MAX_LINE 65536
+
+int c, d, s;
+double **matrix;
+
+void read_file(char *file)
+{
+    FILE *f = fopen(file, "r");
+
+    if (f == NULL)
+    {
+        printf("Error opening file\n");
+        exit(1);
+    }
+
+    char line[MAX_LINE];
+    int count = 0;
+
+    while (fgets(line, MAX_LINE, f) != NULL)
+    {
+
+        if (count == 0)
+        {
+            char *cab = strtok(line, " ");
+            char *doc = strtok(NULL, " ");
+            char *sub = strtok(NULL, " ");
+
+            c = atoi(cab);
+            d = atoi(doc);
+            s = atoi(sub);
+
+            // Coalescent memory allocation
+            matrix = malloc(d * sizeof(double *));
+
+            matrix[0] = malloc(d * s * sizeof(double));
+
+            for (int i = 1; i < d; i++)
+            {
+                matrix[i] = matrix[0] + i * s;
+            }
+        }
+        else
+        {
+            char *id = strtok(line, " ");
+            int id_int = atoi(id);
+
+            for (int i = 0; i < s; i++)
+            {
+                char *score_s = strtok(NULL, " ");
+                double score = atof(score_s);
+
+                matrix[id_int][i] = score;
+            }
+        }
+
+        count++;
+    }
+
+    fclose(f);
+}
+
+int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d])
+{
+    int changed = 0;
+
+    for (int i = 0; i < d; i++)
+    {
+        double min_dist = DBL_MAX;
+        int best_cab = -1;
+
+    
+
+            for (int j = 0; j < c; j++)
+        {
+            double dist = 0.0;
+
+            for (int k = 0; k <= s - 4; k += 4)
+            {
+                __m256d vec_a = _mm256_loadu_pd(&matrix[i][k]);
+                __m256d vec_b = _mm256_loadu_pd(&cabinet_sub[j][k]);
+
+                __m256d vec_diff = _mm256_sub_pd(vec_a, vec_b);
+                __m256d vec_result = _mm256_mul_pd(vec_diff, vec_diff);
+                double tmp[4];
+                _mm256_storeu_pd(tmp, vec_result);
+
+                dist += tmp[0] + tmp[1] + tmp[2] + tmp[3];
+            }
+            for (int k = s - (s % 4); k < s; k++)
+            {
+                double diff = matrix[i][k] - cabinet_sub[j][k];
+                dist += diff * diff;
+            }
+
+            if (dist < min_dist)
+            {
+                min_dist = dist;
+                best_cab = j;
+            }
+        }
+
+        if (best_cab != cabinet_doc[i])
+        {
+            cabinet_doc[i] = best_cab;
+            changed = 1;
+        }
+    }
+
+    return changed;
+}
+
+
+void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d]) {
+    int count_cab[c];
+
+   memset(count_cab, 0, c * sizeof(int));
+   memset(cabinet_sub, 0, c * s * sizeof(double));
+
+    // sum scores
+    for (int i = 0; i < d; i++) {
+        count_cab[cabinet_doc[i]]++;
+        
+        for (int j = 0; j < s; j++) {
+            cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+        }
+    
+    // for (int j = 0; j <= s - 4; j += 4)
+    //         {
+    //             __m256d vec_a = _mm256_loadu_pd(&cabinet_sub[cabinet_doc[i]][j]);
+    //             __m256d vec_b = _mm256_loadu_pd(&matrix[i][j]);
+
+    //             __m256d vec_add = _mm256_add_pd(vec_a, vec_b);
+    //             _mm256_storeu_pd(&cabinet_sub[cabinet_doc[i]][j], vec_add);
+    //         }
+    // for (int j = s - (j % 4); j < s; j++)
+    //         {
+    //             cabinet_sub[cabinet_doc[i]][j] += matrix[i][j];
+    //         }
+
+
+
+    }
+
+    // divide by count
+    for (int i = 0; i < c; i++) {
+
+        if (count_cab[i] == 0) {
+            continue;
+        }
+
+        double inv = 1.0 / count_cab[i];
+
+        for (int j = 0; j < s; j++) {
+            cabinet_sub[i][j] *= inv;
+        }
+    }
+}
+
+
+
+void determine_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d])
+{
+    update_centroids(cabinet_sub, cabinet_doc);
+
+    while (1)
+    {
+        int changed = 0;
+
+        changed = new_cab_doc(cabinet_sub, cabinet_doc);
+
+        if (changed == 0)
+        {
+            break;
+        }
+
+        update_centroids(cabinet_sub, cabinet_doc);
+    }
+}
+
+int main(int argc, char *argv[])
+{
+
+    if (argc < 2)
+    {
+        fprintf(stderr, "Usage: %s <input_file>\n", argv[0]);
+        exit(1);
+    }
+
+    char *file = argv[1];
+    double exec_time = 0.0;
+
+    read_file(file);
+
+    exec_time = -omp_get_wtime();
+
+    int cabinet_doc[d];
+
+    for (int i = 0; i < d; i++)
+    {
+        cabinet_doc[i] = i % c;
+    }
+
+    double cabinet_sub[c][s];
+
+    determine_cab_doc(cabinet_sub, cabinet_doc);
+
+    exec_time += omp_get_wtime();
+    fprintf(stderr, "%.1fs\n", exec_time);
+
+    FILE *fout = fopen("output.txt", "w");
+
+    for (int i = 0; i < d; i++)
+    {
+        //printf("%d\n", cabinet_doc[i]);
+        fprintf(fout, "%d\n", cabinet_doc[i]);
+    }
+
+    fclose(fout);
+
+    return 0;
+}
