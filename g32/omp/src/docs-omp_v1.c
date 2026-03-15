@@ -74,7 +74,7 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
         for (int j = 0; j < c; j++) {
             double dist = 0.0;
 
-            #pragma omp simd reduction(+:dist)
+            //#pragma omp simd reduction(+:dist)
             for (int k = 0; k < s; k++) {
                 double diff = matrix[i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
@@ -126,7 +126,7 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
 
 
     // sum scores
-    if (c > 10000) {
+    if (c < 10000) {
         #pragma omp for reduction(+:count_cab[:c])
         for (int i = 0; i < d; i++) {
 
@@ -165,7 +165,7 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
 
         double inv = 1.0 / count_cab[i];
 
-        #pragma omp simd
+        //#pragma omp simd
         for (int j = 0; j < s; j++) {
             cabinet_sub[i][j] *= inv;
         }
