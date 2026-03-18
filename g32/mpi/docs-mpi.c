@@ -62,10 +62,10 @@ void read_file(char *file) {
     fclose(f);
 }
 
-int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
-    int changed = 0;
+void new_cab_doc(double cabinet_sub[c][s], int *cabinet_doc, int *changed,int local_start, int local_size) {
+    int local_changed = 0;
 
-    for (int i = 0; i < d; i++) {
+    for (int i = 0; i < local_size; i++) {
         double min_dist = DBL_MAX;
         int best_cab = -1;
 
@@ -73,8 +73,7 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
             double dist = 0.0;
 
             for (int k = 0; k < s; k++) {
-                double diff = matrix[i][k] - cabinet_sub[j][k];
-                //dist += (matrix[i][k] - cabinet_sub[j][k]) * (matrix[i][k] - cabinet_sub[j][k]);
+                double diff = matrix[local_start + i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
             }
 
@@ -85,12 +84,12 @@ int new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
         }
 
         if (best_cab != cabinet_doc[i]) {
+            local_changed = 1;
             cabinet_doc[i] = best_cab;
-            changed = 1;
         }
     }
 
-    return changed;
+    MPI_Allreduce(&local_changed, changed, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
 }
 
 
@@ -129,23 +128,6 @@ void update_centroids(double cabinet_sub[c][s], int *cabinet_doc, int *global_co
 }
 
 
-void determine_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d]) {
-    update_centroids(cabinet_sub, cabinet_doc);
-
-    while (1) {
-        int changed = 0;
-        
-        changed = new_cab_doc(cabinet_sub, cabinet_doc);
-
-        if (changed == 0) {
-            break;
-        }
-
-        update_centroids(cabinet_sub, cabinet_doc);
-    }
-}
-
-
 
 int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
@@ -176,6 +158,14 @@ int main(int argc, char *argv[]) {
     int local_start = BLOCK_LOW(id, p, d);
     int local_size  = BLOCK_SIZE(id, p, d);
 
+    int *recvcounts = malloc(p * sizeof(int));
+    int *displs = malloc(p * sizeof(int));
+
+    for (int i = 0; i < p; i++) {
+        recvcounts[i] = BLOCK_SIZE(i, p, d);
+        displs[i] = BLOCK_LOW(i, p, d);
+    }
+
     int *cabinet_doc = malloc(local_size * sizeof(int));
 
     for (int i = 0; i < local_size; i++) {
@@ -190,31 +180,44 @@ int main(int argc, char *argv[]) {
 
     update_centroids(cabinet_sub, cabinet_doc, global_count,local_start, local_size);
 
-    while (1) {
-        int changed = 0;
-        
-        changed = new_cab_doc(cabinet_sub, cabinet_doc);
+    int changed = 1;
 
-        if (changed == 0) {
+    while (1) {
+        changed = 0;
+        
+        new_cab_doc(cabinet_sub, cabinet_doc, &changed,local_start, local_size);
+
+        if (!changed) {
             break;
         }
 
-        update_centroids(cabinet_sub, cabinet_doc, local_start, local_size);
+        update_centroids(cabinet_sub, cabinet_doc, global_count,local_start, local_size);
     }
 
+    int *cabinet_doc_global = NULL;
+    
+    if (!id) 
+        cabinet_doc_global = malloc(d * sizeof(int));
 
-    exec_time += omp_get_wtime();
-    fprintf(stderr, "%.1fs\n", exec_time);
+    MPI_Gatherv(cabinet_doc, local_size, MPI_INT, cabinet_doc_global, recvcounts, displs, MPI_INT, 0, MPI_COMM_WORLD);
 
-    FILE *fout = fopen("output.txt", "w");
+    //exec_time += omp_get_wtime();
+    elapsed_time += MPI_Wtime();
+    if (!id) {
+        fprintf(stderr, "%.1fs\n", elapsed_time);
 
-    for (int i = 0; i < d; i++) {
-        printf("%d\n", cabinet_doc[i]);
-        fprintf(fout, "%d\n", cabinet_doc[i]);
-        
+        FILE *fout = fopen("output.txt", "w");
+
+        for (int i = 0; i < d; i++) {
+            printf("%d\n", cabinet_doc_global[i]);
+            fprintf(fout, "%d\n", cabinet_doc_global[i]);
+            
+        }
+
+        fclose(fout);
     }
+    
 
-    fclose(fout);
     MPI_Finalize();
 
     return 0;
