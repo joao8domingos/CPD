@@ -7,6 +7,11 @@
 #include <float.h>
 #define MAX_LINE 65536
 
+#define BLOCK_LOW(id, p, n)  ((id) * (n) / (p))
+#define BLOCK_HIGH(id, p, n) (BLOCK_LOW((id) + 1, p, n) - 1)
+#define BLOCK_SIZE(id, p, n) (BLOCK_LOW((id) + 1, p, n) - BLOCK_LOW(id, p, n))
+#define BLOCK_OWNER(index, p, n) (((p) * ((index) + 1) - 1) / (n))
+
 
 int c, d, s;
 double **matrix;
@@ -195,7 +200,7 @@ int main(int argc, char *argv[]) {
     }
 
     int *cabinet_doc_global = NULL;
-    
+
     if (!id) 
         cabinet_doc_global = malloc(d * sizeof(int));
 
