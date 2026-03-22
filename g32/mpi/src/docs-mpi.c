@@ -100,7 +100,7 @@ void new_cab_doc(double cabinet_sub[c][s], int *cabinet_doc, int *changed,int lo
 */
 
 
-void new_cab_doc(double cabinet_sub_count[c * s + c], int *cabinet_doc, int *changed,int local_start, int local_size) {
+void new_cab_doc(double *cabinet_sub_count, int *cabinet_doc, int *changed,int local_start, int local_size) {
     int local_changed = 0;
 
     for (int i = 0; i < local_size; i++) {
@@ -168,7 +168,7 @@ void update_centroids(double cabinet_sub[c][s], int *cabinet_doc, int *global_co
 }
 */
 
-void update_centroids(double global[c * s + c], double *local, int *cabinet_doc, int local_start, int local_size) {
+void update_centroids(double *global, double *local, int *cabinet_doc, int local_start, int local_size) {
     //double local[c * s + c];
 
     memset(local, 0, (c * s + c) * sizeof(double));
@@ -200,7 +200,7 @@ void update_centroids(double global[c * s + c], double *local, int *cabinet_doc,
 }
 
 
-void update_centroids_changed(double global[c * s + c], double *local, int *cabinet_doc, int local_start, int local_size, int *changed) {
+void update_centroids_changed(double *global, double *local, int *cabinet_doc, int local_start, int local_size, int *changed) {
     //double local[c * s + c + 1];
 
     memset(local, 0, (c * s + c + 1) * sizeof(double));
