@@ -68,8 +68,10 @@ void read_file(char *file) {
 }
 
 
-void new_cab_doc(double cabinet_sub_count[c * s + c], int *cabinet_doc, int *changed,int local_start, int local_size) {
+void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc, int *changed,int local_start, int local_size) {
     int local_changed = 0;
+
+    memset(local, 0, (c * s + c + 1) * sizeof(double));
 
     for (int i = 0; i < local_size; i++) {
         double min_dist = DBL_MAX;
@@ -90,17 +92,39 @@ void new_cab_doc(double cabinet_sub_count[c * s + c], int *cabinet_doc, int *cha
         }
 
         if (best_cab != cabinet_doc[i]) {
-            local_changed = 1;
+            //local_changed = 1;
+            local[c * s + c] = 1.0;
             cabinet_doc[i] = best_cab;
+        }
+
+        local[c * s + cabinet_doc[i]]++;
+        
+        for (int j = 0; j < s; j++) {
+            local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
         }
     }
 
-    *changed |= local_changed;
+    MPI_Allreduce(local, cabinet_sub_count, c * s + c + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    //*changed |= local_changed;
+
+    for (int i = 0; i < c; i++) {
+
+        if (cabinet_sub_count[c * s + i] == 0) {
+            continue;
+        }
+
+        double inv = 1.0 / cabinet_sub_count[c *s + i];
+
+        for (int j = 0; j < s; j++) {
+            cabinet_sub_count[i * s + j] *= inv;
+        }
+    }
+
 }
 
 
 
-void update_centroids(double global[c * s + c], double *local, int *cabinet_doc, int local_start, int local_size) {
+void update_centroids(double *global, double *local, int *cabinet_doc, int local_start, int local_size) {
 
     memset(local, 0, (c * s + c) * sizeof(double));
 
@@ -130,8 +154,8 @@ void update_centroids(double global[c * s + c], double *local, int *cabinet_doc,
     }
 }
 
-
-void update_centroids_changed(double global[c * s + c], double *local, int *cabinet_doc, int local_start, int local_size, int *changed) {
+/*
+void update_centroids_changed(double *global, double *local, int *cabinet_doc, int local_start, int local_size, int *changed) {
 
     memset(local, 0, (c * s + c + 1) * sizeof(double));
 
@@ -162,7 +186,7 @@ void update_centroids_changed(double global[c * s + c], double *local, int *cabi
         }
     }
 }
-
+*/
 
 
 int main(int argc, char *argv[]) {
@@ -218,10 +242,10 @@ int main(int argc, char *argv[]) {
     while (1) {
         changed = 0;
         
-        new_cab_doc(cabinet_sub_count, cabinet_doc, &changed, local_start, local_size);
+        new_cab_doc(cabinet_sub_count, local_buf_changed, cabinet_doc, &changed, local_start, local_size);
 
         
-        update_centroids_changed(cabinet_sub_count, local_buf_changed, cabinet_doc, local_start, local_size, &changed);
+        //update_centroids_changed(cabinet_sub_count, local_buf_changed, cabinet_doc, local_start, local_size, &changed);
 
         if (cabinet_sub_count[c * s + c] == 0) {
             break;
