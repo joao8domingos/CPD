@@ -127,7 +127,8 @@ void new_cab_doc(double cabinet_sub_count[c * s + c], int *cabinet_doc, int *cha
         }
     }
 
-    MPI_Allreduce(&local_changed, changed, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    //MPI_Allreduce(&local_changed, changed, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    *changed |= local_changed;
 }
 
 
@@ -182,6 +183,40 @@ void update_centroids(double global[c * s + c], int *cabinet_doc, int local_star
     }
 
     MPI_Allreduce(local, global, c * s + c, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+
+    // divide by count
+    for (int i = 0; i < c; i++) {
+
+        if (global[c * s + i] == 0) {
+            continue;
+        }
+
+        double inv = 1.0 / global[c *s + i];
+
+        for (int j = 0; j < s; j++) {
+            global[i * s + j] *= inv;
+        }
+    }
+}
+
+
+void update_centroids_changed(double global[c * s + c], int *cabinet_doc, int local_start, int local_size, int *changed) {
+    double local[c * s + c + 1];
+
+    memset(local, 0, (c * s + c + 1) * sizeof(double));
+
+    local[c * s + c] = *changed;
+
+    // sum scores
+    for (int i = 0; i < local_size; i++) {
+        local[c * s + cabinet_doc[i]]++;
+        
+        for (int j = 0; j < s; j++) {
+            local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
+        }
+    }
+
+    MPI_Allreduce(local, global, c * s + c + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 
     // divide by count
     for (int i = 0; i < c; i++) {
@@ -261,12 +296,18 @@ int main(int argc, char *argv[]) {
         //new_cab_doc(cabinet_sub, cabinet_doc, &changed,local_start, local_size);
         new_cab_doc(cabinet_sub_count, cabinet_doc, &changed, local_start, local_size);
 
+        /*
         if (!changed) {
             break;
         }
+        */
 
         //update_centroids(cabinet_sub, cabinet_doc, global_count,local_start, local_size);
-        update_centroids(cabinet_sub_count, cabinet_doc, local_start, local_size);
+        update_centroids_changed(cabinet_sub_count, cabinet_doc, local_start, local_size, &changed);
+
+        if (cabinet_sub_count[c * s + c] == 0) {
+            break;
+        }
     }
 
     int *cabinet_doc_global = NULL;
