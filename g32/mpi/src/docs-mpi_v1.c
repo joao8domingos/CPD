@@ -210,7 +210,9 @@ int main(int argc, char *argv[]) {
     }
 
 
-    double cabinet_sub_count[c * s + c];
+    //double cabinet_sub_count[c * s + c];
+    double *cabinet_sub_count = malloc((c * s + c + 1) * sizeof(double));
+    
 
     update_centroids(cabinet_sub_count, cabinet_doc, local_start, local_size);
 
