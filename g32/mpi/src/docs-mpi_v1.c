@@ -99,8 +99,8 @@ void new_cab_doc(double cabinet_sub_count[c * s + c], int *cabinet_doc, int *cha
 }
 
 
-void update_centroids(double global[c * s + c], int *cabinet_doc, int local_start, int local_size) {
-    double local[c * s + c];
+
+void update_centroids(double global[c * s + c], double *local, int *cabinet_doc, int local_start, int local_size) {
 
     memset(local, 0, (c * s + c) * sizeof(double));
 
@@ -131,8 +131,7 @@ void update_centroids(double global[c * s + c], int *cabinet_doc, int local_star
 }
 
 
-void update_centroids_changed(double global[c * s + c], int *cabinet_doc, int local_start, int local_size, int *changed) {
-    double local[c * s + c + 1];
+void update_centroids_changed(double global[c * s + c], double *local, int *cabinet_doc, int local_start, int local_size, int *changed) {
 
     memset(local, 0, (c * s + c + 1) * sizeof(double));
 
@@ -182,12 +181,10 @@ int main(int argc, char *argv[]) {
 
 
     char *file = argv[1];
-    //double exec_time = 0.0;
     double elapsed_time = 0.0;
 
     read_file(file);
 
-    //exec_time = -omp_get_wtime();
 
     MPI_Barrier(MPI_COMM_WORLD);
     elapsed_time = -MPI_Wtime();
@@ -209,12 +206,12 @@ int main(int argc, char *argv[]) {
         cabinet_doc[i] = (local_start + i) % c;
     }
 
-
-    //double cabinet_sub_count[c * s + c];
     double *cabinet_sub_count = malloc((c * s + c + 1) * sizeof(double));
-    
 
-    update_centroids(cabinet_sub_count, cabinet_doc, local_start, local_size);
+    double *local_buf = malloc((c * s + c) * sizeof(double));
+    double *local_buf_changed = malloc((c * s + c + 1) * sizeof(double));
+
+    update_centroids(cabinet_sub_count, local_buf, cabinet_doc, local_start, local_size);
 
     int changed = 1;
 
@@ -223,8 +220,8 @@ int main(int argc, char *argv[]) {
         
         new_cab_doc(cabinet_sub_count, cabinet_doc, &changed, local_start, local_size);
 
-
-        update_centroids_changed(cabinet_sub_count, cabinet_doc, local_start, local_size, &changed);
+        
+        update_centroids_changed(cabinet_sub_count, local_buf_changed, cabinet_doc, local_start, local_size, &changed);
 
         if (cabinet_sub_count[c * s + c] == 0) {
             break;
@@ -253,6 +250,8 @@ int main(int argc, char *argv[]) {
         fclose(fout);
     }
     
+    free(local_buf);
+    free(local_buf_changed);
 
     MPI_Finalize();
 
