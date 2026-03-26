@@ -12,6 +12,9 @@
 #define BLOCK_SIZE(id, p, n) (BLOCK_LOW((id) + 1, p, n) - BLOCK_LOW(id, p, n))
 #define BLOCK_OWNER(index, p, n) (((p) * ((index) + 1) - 1) / (n))
 
+#define MAX_SIZE_CAB 9000
+#define MAX_SIZE_SUB 200
+
 
 int c, d, s;
 double **matrix;
@@ -69,7 +72,6 @@ void read_file(char *file) {
 
 
 void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int local_start, int local_size) {
-
     #pragma omp single
     {
     memset(local, 0, (c * s + c + 1) * sizeof(double));
@@ -77,41 +79,76 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
 
     double *matrix_data = matrix[0] + local_start * s;
 
-    #pragma omp for schedule(guided)
-    for (int i = 0; i < local_size; i++) {
-        double min_dist = DBL_MAX;
-        int best_cab = -1;
+    if (c * s < MAX_SIZE_CAB * MAX_SIZE_SUB) {
+        #pragma omp for schedule(dynamic) reduction(+:local[:c * s + c + 1])
+        for (int i = 0; i < local_size; i++) {
+            double min_dist = DBL_MAX;
+            int best_cab = -1;
 
-        for (int j = 0; j < c; j++) {
-            double dist = 0.0;
+            for (int j = 0; j < c; j++) {
+                double dist = 0.0;
 
-            #pragma omp simd reduction(+:dist)
-            for (int k = 0; k < s; k++) {
-                //double diff = matrix[local_start + i][k] - cabinet_sub_count[j * s + k];
-                double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
-                dist += diff * diff;
+                //#pragma omp simd reduction(+:dist)
+                for (int k = 0; k < s; k++) {
+                    double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
+                    dist += diff * diff;
+                }
+
+                if (dist < min_dist) {
+                    min_dist = dist;
+                    best_cab = j;
+                }
             }
 
-            if (dist < min_dist) {
-                min_dist = dist;
-                best_cab = j;
+            if (best_cab != cabinet_doc[i]) {
+                local[c * s + c] += 1.0;
+                cabinet_doc[i] = best_cab;
+            }
+
+            local[c * s + cabinet_doc[i]]++;
+            
+            for (int j = 0; j < s; j++) {
+                local[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
             }
         }
+    }
+    else {
+        #pragma omp for schedule(guided) //schedule(dynamic)
+        for (int i = 0; i < local_size; i++) {
+            double min_dist = DBL_MAX;
+            int best_cab = -1;
 
-        if (best_cab != cabinet_doc[i]) {
-            //local_changed = 1;
-            #pragma omp atomic write
-            local[c * s + c] = 1.0;
-            cabinet_doc[i] = best_cab;
-        }
+            for (int j = 0; j < c; j++) {
+                double dist = 0.0;
 
-        #pragma omp atomic
-        local[c * s + cabinet_doc[i]]++;
-        
-        for (int j = 0; j < s; j++) {
-            //local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
+                //#pragma omp simd reduction(+:dist)
+                for (int k = 0; k < s; k++) {
+                    //double diff = matrix[local_start + i][k] - cabinet_sub_count[j * s + k];
+                    double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
+                    dist += diff * diff;
+                }
+
+                if (dist < min_dist) {
+                    min_dist = dist;
+                    best_cab = j;
+                }
+            }
+
+            if (best_cab != cabinet_doc[i]) {
+                //local_changed = 1;
+                #pragma omp atomic write
+                local[c * s + c] = 1.0;
+                cabinet_doc[i] = best_cab;
+            }
+
             #pragma omp atomic
-            local[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
+            local[c * s + cabinet_doc[i]]++;
+            
+            for (int j = 0; j < s; j++) {
+                //local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
+                #pragma omp atomic
+                local[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
+            }
         }
     }
 
@@ -120,16 +157,16 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
     MPI_Allreduce(local, cabinet_sub_count, c * s + c + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     }
 
-    #pragma omp for schedule(static)
+    #pragma omp for schedule(dynamic) //schedule(static)
     for (int i = 0; i < c; i++) {
 
         if (cabinet_sub_count[c * s + i] == 0) {
             continue;
         }
 
-        double inv = 1.0 / cabinet_sub_count[c *s + i];
+        double inv = 1.0 / cabinet_sub_count[c * s + i];
 
-        #pragma omp simd
+        //#pragma omp simd
         for (int j = 0; j < s; j++) {
             cabinet_sub_count[i * s + j] *= inv;
         }
@@ -147,14 +184,28 @@ void update_centroids(double *global, double *local, int *cabinet_doc, int local
     }
 
     // sum scores
-    #pragma omp for
-    for (int i = 0; i < local_size; i++) {
-        #pragma omp atomic
-        local[c * s + cabinet_doc[i]]++;
-        
-        for (int j = 0; j < s; j++) {
+    if (c * s < MAX_SIZE_CAB * MAX_SIZE_SUB) {
+        #pragma omp for reduction(+:local[:c * s + c])
+        for (int i = 0; i < local_size; i++) {
+            //#pragma omp atomic
+            local[c * s + cabinet_doc[i]]++;
+            
+            for (int j = 0; j < s; j++) {
+                //#pragma omp atomic
+                local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
+            }
+        }
+    }
+    else {
+        #pragma omp for
+        for (int i = 0; i < local_size; i++) {
             #pragma omp atomic
-            local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
+            local[c * s + cabinet_doc[i]]++;
+            
+            for (int j = 0; j < s; j++) {
+                #pragma omp atomic
+                local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
+            }
         }
     }
 
@@ -164,7 +215,7 @@ void update_centroids(double *global, double *local, int *cabinet_doc, int local
     }
 
     // divide by count
-    #pragma omp for schedule(static)
+    #pragma omp for schedule(static)//schedule(dynamic) //schedule(static)
     for (int i = 0; i < c; i++) {
 
         if (global[c * s + i] == 0) {
@@ -173,7 +224,7 @@ void update_centroids(double *global, double *local, int *cabinet_doc, int local
 
         double inv = 1.0 / global[c *s + i];
 
-        #pragma omp simd
+        //#pragma omp simd
         for (int j = 0; j < s; j++) {
             global[i * s + j] *= inv;
         }
@@ -238,11 +289,12 @@ int main(int argc, char *argv[]) {
         while (1) {
             
             new_cab_doc(cabinet_sub_count, local_buf_changed, cabinet_doc, local_start, local_size);
-
+            
             if (cabinet_sub_count[c * s + c] == 0) {
                 break;
             }
         }
+
     }
 
     int *cabinet_doc_global = NULL;
@@ -255,6 +307,7 @@ int main(int argc, char *argv[]) {
     elapsed_time += MPI_Wtime();
     if (!id) {
         fprintf(stderr, "%.1fs\n", elapsed_time);
+        fprintf(stderr, "Number of processes: %d\n", p);
 
         FILE *fout = fopen("output.txt", "w");
 

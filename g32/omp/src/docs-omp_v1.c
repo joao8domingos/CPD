@@ -74,7 +74,7 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
         for (int j = 0; j < c; j++) {
             double dist = 0.0;
 
-            #pragma omp simd reduction(+:dist)
+            //#pragma omp simd reduction(+:dist)
             for (int k = 0; k < s; k++) {
                 double diff = matrix[i][k] - cabinet_sub[j][k];
                 dist += diff * diff;
@@ -104,15 +104,8 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed) {
     *changed |= local_changed;
 }
 
-void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_cab[c]) {
-    /*
-    #pragma omp single 
-    {
-    memset(count_cab, 0, c * sizeof(int));
-    memset(cabinet_sub, 0, c * s * sizeof(double));
 
-    }
-    */
+void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_cab[c]) {
 
     #pragma omp sections
     {
@@ -165,12 +158,13 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], int count_ca
 
         double inv = 1.0 / count_cab[i];
 
-        #pragma omp simd
+        //#pragma omp simd
         for (int j = 0; j < s; j++) {
             cabinet_sub[i][j] *= inv;
         }
     }
 }
+
 
 
 
@@ -207,6 +201,7 @@ int main(int argc, char *argv[]) {
 
         update_centroids(cabinet_sub, cabinet_doc, count_cab);
         
+        
         while (changed) {
 
             #pragma omp barrier
@@ -224,6 +219,7 @@ int main(int argc, char *argv[]) {
                 update_centroids(cabinet_sub, cabinet_doc, count_cab);
             }
         }
+        
 
     }
 
