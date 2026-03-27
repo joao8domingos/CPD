@@ -15,7 +15,6 @@
 #define MAX_SIZE_CAB 9000
 #define MAX_SIZE_SUB 200
 
-
 int c, d, s;
 double **matrix;
 
@@ -41,13 +40,9 @@ void read_file(char *file) {
             d = atoi(doc);
             s = atoi(sub);
 
-            // Coalescent memory allocation
             matrix = malloc(d * sizeof(double *));
-
             matrix[0] = malloc(d * s * sizeof(double));
-
-            for (int i = 1; i < d; i++)
-            {
+            for (int i = 1; i < d; i++) {
                 matrix[i] = matrix[0] + i * s;
             }
         }
@@ -56,12 +51,10 @@ void read_file(char *file) {
             int id_int = atoi(id);
 
             for (int i = 0; i < s; i++) {
-                char *score_s = strtok(NULL, " "); 
+                char *score_s = strtok(NULL, " ");
                 double score = atof(score_s);
-
                 matrix[id_int][i] = score;
             }
-
         }
 
         count++;
@@ -71,78 +64,97 @@ void read_file(char *file) {
 }
 
 
-void new_cab_doc( double *local_buf_count, double *local_buf_cabinet_sub, double *global_buf_count, double *global_buf_cabinet_sub, int *cabinet_doc,int local_start, int local_size) {
-    #pragma omp single
-    {
-    //memset(local, 0, (c * s + c + 1) * sizeof(double));
-    memset(local_buf_count, 0, (c + 1) * sizeof(double));
-    memset(local_buf_cabinet_sub, 0, (c * s) * sizeof(double));
-    }
-
+/*
+ * Acumula somas e contagens dos documentos locais no buffer local[].
+ * Usa buffers privados por thread para evitar atomics e falsa partilha.
+ * Chamada fora de qualquer regiao paralela -- lanca o seu proprio parallel.
+ *
+ * layout de local[]: [c*s somas de subjects] [c contagens] [1 changed flag]
+ * buf_size = c*s + c + 1
+ */
+static void accumulate_local(double *local, int *cabinet_doc,
+                              double *cabinet_sub_count,
+                              int local_start, int local_size,
+                              int buf_size, int include_changed)
+{
     double *matrix_data = matrix[0] + local_start * s;
 
+    memset(local, 0, buf_size * sizeof(double));
+
     if (c * s < MAX_SIZE_CAB * MAX_SIZE_SUB) {
-        #pragma omp for schedule(dynamic) reduction(+:local_buf_count[:c + 1]) //reduction(+:local[:c * s + c + 1])
-        for (int i = 0; i < local_size; i++) {
-            double min_dist = DBL_MAX;
-            int best_cab = -1;
+        /*
+         * Ramo pequeno: buffer privado por thread.
+         * Cada thread acumula no seu tbuf sem conflitos, depois soma
+         * no local partilhado via critical (executado nthreads vezes,
+         * nao local_size vezes -- overhead minimo).
+         */
+        #pragma omp parallel
+        {
+            double *tbuf = calloc(buf_size, sizeof(double));
 
-            for (int j = 0; j < c; j++) {
-                double dist = 0.0;
+            #pragma omp for schedule(dynamic) nowait
+            for (int i = 0; i < local_size; i++) {
+                double min_dist = DBL_MAX;
+                int best_cab = -1;
 
-                //#pragma omp simd reduction(+:dist)
-                for (int k = 0; k < s; k++) {
-                    //double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
-                    double diff = matrix_data[i * s + k] - global_buf_cabinet_sub[j * s + k];
-                    dist += diff * diff;
+                for (int j = 0; j < c; j++) {
+                    double dist = 0.0;
+                    for (int k = 0; k < s; k++) {
+                        double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
+                        dist += diff * diff;
+                    }
+                    if (dist < min_dist) {
+                        min_dist = dist;
+                        best_cab = j;
+                    }
                 }
 
-                if (dist < min_dist) {
-                    min_dist = dist;
-                    best_cab = j;
+                if (include_changed && best_cab != cabinet_doc[i]) {
+                    tbuf[c * s + c] = 1.0;
+                    cabinet_doc[i] = best_cab;
+                }
+
+                tbuf[c * s + cabinet_doc[i]]++;
+                for (int j = 0; j < s; j++) {
+                    tbuf[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
                 }
             }
 
-            if (best_cab != cabinet_doc[i]) {
-                local_buf_count[c] = 1.0;
-                cabinet_doc[i] = best_cab;
+            /* Reducao manual: critical executado nthreads vezes */
+            #pragma omp critical
+            {
+                for (int i = 0; i < buf_size; i++) {
+                    local[i] += tbuf[i];
+                }
             }
 
-            //local[c * s + cabinet_doc[i]]++;
-            local_buf_count[cabinet_doc[i]]++;
-            
-            for (int j = 0; j < s; j++) {
-                //local[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
-                #pragma omp atomic
-                local_buf_cabinet_sub[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
-            }
+            free(tbuf);
         }
+        /* barreira implicita no fim do parallel -- so uma por iteracao */
     }
-    /*
     else {
-        #pragma omp for schedule(guided) //schedule(dynamic)
+        /*
+         * Ramo grande: atomics adequados quando buf_size e muito grande
+         * e a reducao manual via critical tambem seria cara.
+         */
+        #pragma omp parallel for schedule(guided)
         for (int i = 0; i < local_size; i++) {
             double min_dist = DBL_MAX;
             int best_cab = -1;
 
             for (int j = 0; j < c; j++) {
                 double dist = 0.0;
-
-                //#pragma omp simd reduction(+:dist)
                 for (int k = 0; k < s; k++) {
-                    //double diff = matrix[local_start + i][k] - cabinet_sub_count[j * s + k];
                     double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
                     dist += diff * diff;
                 }
-
                 if (dist < min_dist) {
                     min_dist = dist;
                     best_cab = j;
                 }
             }
 
-            if (best_cab != cabinet_doc[i]) {
-                //local_changed = 1;
+            if (include_changed && best_cab != cabinet_doc[i]) {
                 #pragma omp atomic write
                 local[c * s + c] = 1.0;
                 cabinet_doc[i] = best_cab;
@@ -150,104 +162,28 @@ void new_cab_doc( double *local_buf_count, double *local_buf_cabinet_sub, double
 
             #pragma omp atomic
             local[c * s + cabinet_doc[i]]++;
-            
+
             for (int j = 0; j < s; j++) {
-                //local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
                 #pragma omp atomic
                 local[cabinet_doc[i] * s + j] += matrix_data[i * s + j];
             }
         }
     }
-    */
-
-
-    #pragma omp single
-    {
-    //MPI_Allreduce(local, cabinet_sub_count, c * s + c + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(local_buf_count, global_buf_count, c, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(local_buf_cabinet_sub, global_buf_cabinet_sub, c * s, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    }
-
-    #pragma omp for schedule(dynamic) //schedule(static)
-    for (int i = 0; i < c; i++) {
-
-        if (global_buf_count[i] == 0) {
-            continue;
-        }
-
-        //double inv = 1.0 / cabinet_sub_count[c * s + i];
-        double inv = 1.0 / global_buf_count[i];
-
-        //#pragma omp simd
-        for (int j = 0; j < s; j++) {
-            //cabinet_sub_count[i * s + j] *= inv;
-            global_buf_cabinet_sub[i * s + j] *= inv;
-        }
-    }
-
 }
 
 
-
-void update_centroids( double *global_buf_cabinet_sub, double *global_buf_count, double *local_buf_count, double *local_buf_cabinet_sub, int *cabinet_doc, int local_start, int local_size) {
-
-    #pragma omp single
-    {
-    memset(local_buf_count, 0, (c + 1) * sizeof(double));
-    memset(local_buf_cabinet_sub, 0, (c * s) * sizeof(double));
-    }
-
-    // sum scores
-    if (c * s < MAX_SIZE_CAB * MAX_SIZE_SUB) {
-        #pragma omp for reduction(+:local_buf_cabinet_sub[:c * s]) reduction(+:local_buf_count[:c + 1])
-        for (int i = 0; i < local_size; i++) {
-            //#pragma omp atomic
-            //local[cabinet_doc[i]]++;
-            local_buf_count[cabinet_doc[i]]++;
-            
-            for (int j = 0; j < s; j++) {
-                //#pragma omp atomic
-                //local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
-                local_buf_cabinet_sub[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
-            }
-        }
-    }
-    /*
-    else {
-        #pragma omp for
-        for (int i = 0; i < local_size; i++) {
-            #pragma omp atomic
-            local[c * s + cabinet_doc[i]]++;
-            
-            for (int j = 0; j < s; j++) {
-                #pragma omp atomic
-                local[cabinet_doc[i] * s + j] += matrix[local_start + i][j];
-            }
-        }
-    }
-    */
-
-    #pragma omp single 
-    {
-    //MPI_Allreduce(local, global, c * s + c, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(local_buf_count, global_buf_count, c, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(local_buf_cabinet_sub, global_buf_cabinet_sub, c * s, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    }
-
-    // divide by count
-    #pragma omp for schedule(static)//schedule(dynamic) //schedule(static)
+/*
+ * Divide as somas pelos counts para obter os centroides.
+ * Chamada fora de qualquer regiao paralela -- lanca o seu proprio parallel.
+ */
+static void normalize_centroids(double *cabinet_sub_count)
+{
+    #pragma omp parallel for schedule(static)
     for (int i = 0; i < c; i++) {
-
-        if (global_buf_count[i] == 0) {
-            continue;
-        }
-
-        double inv = 1.0 / global_buf_count[i];
-
-        //#pragma omp simd
+        if (cabinet_sub_count[c * s + i] == 0) continue;
+        double inv = 1.0 / cabinet_sub_count[c * s + i];
         for (int j = 0; j < s; j++) {
-            //global[i * s + j] *= inv;
-            global_buf_cabinet_sub[i * s + j] *= inv;
+            cabinet_sub_count[i * s + j] *= inv;
         }
     }
 }
@@ -257,7 +193,6 @@ int main(int argc, char *argv[]) {
     MPI_Init(&argc, &argv);
 
     int id, p;
-
     MPI_Comm_rank(MPI_COMM_WORLD, &id);
     MPI_Comm_size(MPI_COMM_WORLD, &p);
 
@@ -267,12 +202,10 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
 
-
     char *file = argv[1];
     double elapsed_time = 0.0;
 
     read_file(file);
-
 
     MPI_Barrier(MPI_COMM_WORLD);
     elapsed_time = -MPI_Wtime();
@@ -281,76 +214,103 @@ int main(int argc, char *argv[]) {
     int local_size  = BLOCK_SIZE(id, p, d);
 
     int *recvcounts = malloc(p * sizeof(int));
-    int *displs = malloc(p * sizeof(int));
+    int *displs     = malloc(p * sizeof(int));
+
+    for (int i = 0; i < p; i++) {
+        recvcounts[i] = BLOCK_SIZE(i, p, d);
+        displs[i]     = BLOCK_LOW(i, p, d);
+    }
 
     int *cabinet_doc = malloc(local_size * sizeof(int));
+    for (int i = 0; i < local_size; i++) {
+        cabinet_doc[i] = (local_start + i) % c;
+    }
 
-    double *cabinet_sub_count = malloc((c * s + c + 1) * sizeof(double));
+    /*
+     * buf_size_full  = c*s + c + 1  (somas + counts + changed flag)
+     * buf_size_noflg = c*s + c      (somas + counts, sem changed flag)
+     *
+     * Usamos buf_size_full em ambos os Allreduces para simplificar --
+     * no primeiro (inicializacao) o slot do changed flag fica a 0, o que
+     * e correcto (nao ha mudancas ainda, apenas inicializamos centroides).
+     */
+    int buf_size = c * s + c + 1;
 
-    double *local_buf_count = malloc((c + 1) * sizeof(double));
-    double *local_buf_cabinet_sub = malloc((c * s) * sizeof(double));
-    double *global_buf_cabinet_sub = malloc((c * s) * sizeof(double));
-    double *global_buf_count = malloc((c + 1) * sizeof(double));
-    //double *local_buf_changed = malloc((c * s + c + 1) * sizeof(double));
+    double *cabinet_sub_count = malloc(buf_size * sizeof(double));
+    double *local_buf         = malloc(buf_size * sizeof(double));
 
-    #pragma omp parallel
-    {
-        #pragma omp for
-        for (int i = 0; i < p; i++) {
-            recvcounts[i] = BLOCK_SIZE(i, p, d);
-            displs[i] = BLOCK_LOW(i, p, d);
-        }
+    /*
+     * INICIALIZACAO DOS CENTROIDES
+     *
+     * Calcula as somas e counts da atribuicao inicial round-robin,
+     * faz Allreduce para obter os centroides globais, normaliza.
+     * include_changed=0: nao queremos marcar nada como changed aqui.
+     */
+    accumulate_local(local_buf, cabinet_doc, cabinet_sub_count,
+                     local_start, local_size, buf_size, /*include_changed=*/0);
 
+    MPI_Allreduce(local_buf, cabinet_sub_count, buf_size,
+                  MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 
-        #pragma omp for
-        for (int i = 0; i < local_size; i++) {
-            cabinet_doc[i] = (local_start + i) % c;
-        }
-        
+    normalize_centroids(cabinet_sub_count);
 
-        update_centroids(global_buf_cabinet_sub, global_buf_count, local_buf_count, local_buf_cabinet_sub, cabinet_doc, local_start, local_size);
+    /*
+     * LOOP PRINCIPAL
+     *
+     * Estrutura por iteracao:
+     *   1. accumulate_local  -- parallel for, sem barreiras internas
+     *   2. MPI_Allreduce     -- fora de qualquer regiao paralela
+     *   3. normalize         -- parallel for, sem barreiras internas
+     *   4. verificar convergencia
+     *
+     * Nao ha nenhum omp single nem barreiras intermédias dentro de uma
+     * regiao paralela persistente -- era isso que causava 15% de utilizacao
+     * dos cores na versao anterior (threads bloqueadas no single/barrier
+     * enquanto uma fazia o Allreduce).
+     */
+    while (1) {
+        accumulate_local(local_buf, cabinet_doc, cabinet_sub_count,
+                         local_start, local_size, buf_size, /*include_changed=*/1);
 
-        int iter = 0;
-        while (1) {
-            
-            //new_cab_doc(cabinet_sub_count, local_buf_count, local_buf_cabinet_sub, cabinet_doc, local_start, local_size);
-            new_cab_doc(local_buf_count, local_buf_cabinet_sub, global_buf_count, global_buf_cabinet_sub, cabinet_doc, local_start, local_size);
-            iter++;
-            if (global_buf_count[c] == 0) {
-                break;
-            }
-        }
+        MPI_Allreduce(local_buf, cabinet_sub_count, buf_size,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 
-        #pragma omp single
-        if (!id) fprintf(stderr, "iters: %d\n", iter);
+        if (cabinet_sub_count[c * s + c] == 0) break;
+
+        normalize_centroids(cabinet_sub_count);
     }
 
     int *cabinet_doc_global = NULL;
-
-    if (!id) 
+    if (!id)
         cabinet_doc_global = malloc(d * sizeof(int));
 
-    MPI_Gatherv(cabinet_doc, local_size, MPI_INT, cabinet_doc_global, recvcounts, displs, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Gatherv(cabinet_doc, local_size, MPI_INT,
+                cabinet_doc_global, recvcounts, displs, MPI_INT,
+                0, MPI_COMM_WORLD);
 
     elapsed_time += MPI_Wtime();
+
     if (!id) {
         fprintf(stderr, "%.1fs\n", elapsed_time);
+        fprintf(stderr, "Number of processes: %d\n", p);
 
         FILE *fout = fopen("output.txt", "w");
-
         for (int i = 0; i < d; i++) {
             printf("%d\n", cabinet_doc_global[i]);
             fprintf(fout, "%d\n", cabinet_doc_global[i]);
-            
         }
-
         fclose(fout);
+        free(cabinet_doc_global);
     }
-    
-    //free(local_buf);
-    //free(local_buf_changed);
+
+    free(local_buf);
+    free(cabinet_sub_count);
+    free(cabinet_doc);
+    free(recvcounts);
+    free(displs);
+    free(matrix[0]);
+    free(matrix);
 
     MPI_Finalize();
-
     return 0;
 }

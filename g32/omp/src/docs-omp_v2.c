@@ -144,7 +144,7 @@ void update_centroids(double *cabinet_sub, int cabinet_doc[d], int count_cab[c])
     
 
     // divide by count
-    #pragma omp for schedule(static)
+    #pragma omp for schedule(static) nowait
     for (int i = 0; i < c; i++) {
 
         if (count_cab[i] == 0) {
@@ -190,7 +190,7 @@ int main(int argc, char *argv[]) {
 
     #pragma omp parallel
     {
-        #pragma omp parallel for
+        #pragma omp for
         for (int i = 0; i < d; i++) 
             cabinet_doc[i] = i % c;
         

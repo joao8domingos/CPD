@@ -88,7 +88,7 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
             for (int j = 0; j < c; j++) {
                 double dist = 0.0;
 
-                //#pragma omp simd reduction(+:dist)
+                #pragma omp simd reduction(+:dist)
                 for (int k = 0; k < s; k++) {
                     double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
                     dist += diff * diff;
@@ -121,7 +121,7 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
             for (int j = 0; j < c; j++) {
                 double dist = 0.0;
 
-                //#pragma omp simd reduction(+:dist)
+                #pragma omp simd reduction(+:dist)
                 for (int k = 0; k < s; k++) {
                     //double diff = matrix[local_start + i][k] - cabinet_sub_count[j * s + k];
                     double diff = matrix_data[i * s + k] - cabinet_sub_count[j * s + k];
@@ -166,7 +166,7 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
 
         double inv = 1.0 / cabinet_sub_count[c * s + i];
 
-        //#pragma omp simd
+        #pragma omp simd
         for (int j = 0; j < s; j++) {
             cabinet_sub_count[i * s + j] *= inv;
         }
@@ -224,7 +224,7 @@ void update_centroids(double *global, double *local, int *cabinet_doc, int local
 
         double inv = 1.0 / global[c *s + i];
 
-        //#pragma omp simd
+        #pragma omp simd
         for (int j = 0; j < s; j++) {
             global[i * s + j] *= inv;
         }
