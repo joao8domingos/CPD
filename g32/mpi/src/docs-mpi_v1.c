@@ -80,7 +80,7 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
     double *matrix_data = matrix[0] + local_start * s;
 
     if (c * s < MAX_SIZE_CAB * MAX_SIZE_SUB) {
-        #pragma omp for schedule(dynamic) reduction(+:local[:c * s + c + 1])
+        #pragma omp for schedule(guided) reduction(+:local[:c * s + c + 1])
         for (int i = 0; i < local_size; i++) {
             double min_dist = DBL_MAX;
             int best_cab = -1;
@@ -157,7 +157,7 @@ void new_cab_doc(double *cabinet_sub_count, double *local, int *cabinet_doc,int 
     MPI_Allreduce(local, cabinet_sub_count, c * s + c + 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     }
 
-    #pragma omp for schedule(dynamic) //schedule(static)
+    #pragma omp for schedule(dynamic) nowait//schedule(static)
     for (int i = 0; i < c; i++) {
 
         if (cabinet_sub_count[c * s + i] == 0) {
@@ -215,7 +215,7 @@ void update_centroids(double *global, double *local, int *cabinet_doc, int local
     }
 
     // divide by count
-    #pragma omp for schedule(static)//schedule(dynamic) //schedule(static)
+    #pragma omp for schedule(static) nowait
     for (int i = 0; i < c; i++) {
 
         if (global[c * s + i] == 0) {
