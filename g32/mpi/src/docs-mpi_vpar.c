@@ -76,21 +76,27 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed)
     {
         *changed = 0;
     }
+
 #pragma omp for reduction(| : changed[0]) schedule(guided)
     for (int i = initial_doc; i <= last_doc; i++)
     {
+        double *doc = matrix[i];
+
         double min_dist = DBL_MAX;
         int best_cab = -1;
 
         for (int j = 0; j < c; j++)
         {
+            double *cab = cabinet_sub[j];
             double dist = 0.0;
+
 #pragma omp simd reduction(+ : dist)
             for (int k = 0; k < s; k++)
             {
-                double diff = matrix[i][k] - cabinet_sub[j][k];
+                double diff = doc[k] - cab[k];
                 dist += diff * diff;
             }
+
             if (dist < min_dist)
             {
                 min_dist = dist;
@@ -101,7 +107,7 @@ void new_cab_doc(double cabinet_sub[c][s], int cabinet_doc[d], int *changed)
         if (best_cab != cabinet_doc[i])
         {
             cabinet_doc[i] = best_cab;
-            changed[0] = 1;
+            *changed = 1;
         }
     }
 
@@ -123,11 +129,13 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], double *send
 #pragma omp for reduction(+ : send_buffer[ : total_size])
         for (int i = initial_doc; i <= last_doc; i++)
         {
-            send_buffer[cabinet_doc[i]]++;
+            double *doc = matrix[i];
+            int cab = cabinet_doc[i];
+            send_buffer[cab]++;
 
             for (int j = 0; j < s; j++)
             {
-                send_buffer[c + cabinet_doc[i] * s + j] += matrix[i][j];
+                send_buffer[c + cab * s + j] += doc[j];
             }
         }
     }
@@ -136,13 +144,15 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], double *send
 #pragma omp for
         for (int i = initial_doc; i <= last_doc; i++)
         {
+            double *doc = matrix[i];
+            int cab = cabinet_doc[i];
 #pragma omp atomic
-            send_buffer[cabinet_doc[i]]++;
+            send_buffer[cab]++;
 
             for (int j = 0; j < s; j++)
             {
 #pragma omp atomic
-                send_buffer[c + cabinet_doc[i] * s + j] += matrix[i][j];
+                send_buffer[c + cab * s + j] += doc[j];
             }
         }
     }
@@ -167,8 +177,6 @@ void update_centroids(double cabinet_sub[c][s], int cabinet_doc[d], double *send
             cabinet_sub[i][j] = recv_buffer[c + i * s + j] * inv;
         }
     }
-
-
 }
 
 int main(int argc, char *argv[])
@@ -200,10 +208,9 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    // initial document
+  
     initial_doc = me * d / nprocs;
 
-    // last document
     last_doc = ((me + 1) * d) / nprocs - 1;
 
     int *cabinet_doc = malloc(d * sizeof(int));
@@ -276,6 +283,12 @@ int main(int argc, char *argv[])
         free(offset);
         free(global_result);
     }
+    free(cabinet_doc);
+    free(cabinet_sub);
+    free(send_buffer);
+    free(recv_buffer);
+    free(matrix[0]);
+    free(matrix);
 
     MPI_Finalize();
 
