@@ -71,6 +71,7 @@ void new_cab_doc(double *cabinet_sub, int cabinet_doc[d], int *changed) {
     for (int i = 0; i < d; i++) {
         double min_dist = DBL_MAX;
         int best_cab = -1;
+        //double *row = matrix[0] + i * s;
 
         for (int j = 0; j < c; j++) {
             double dist = 0.0;
@@ -78,6 +79,7 @@ void new_cab_doc(double *cabinet_sub, int cabinet_doc[d], int *changed) {
             //#pragma omp simd reduction(+:dist)
             for (int k = 0; k < s; k++) {
                 double diff = matrix[i][k] - cabinet_sub[j * s + k];
+                //double diff = row[k] - cabinet_sub[j * s + k];
                 dist += diff * diff;
                 
                 

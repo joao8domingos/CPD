@@ -12,7 +12,7 @@
 #define BLOCK_SIZE(id, p, n) (BLOCK_LOW((id) + 1, p, n) - BLOCK_LOW(id, p, n))
 #define BLOCK_OWNER(index, p, n) (((p) * ((index) + 1) - 1) / (n))
 
-#define MAX_SIZE_CAB 9000
+#define MAX_SIZE_CAB 6000
 #define MAX_SIZE_SUB 200
 
 
@@ -307,7 +307,7 @@ int main(int argc, char *argv[]) {
     elapsed_time += MPI_Wtime();
     if (!id) {
         fprintf(stderr, "%.1fs\n", elapsed_time);
-        fprintf(stderr, "Number of processes: %d\n", p);
+        //fprintf(stderr, "Number of processes: %d\n", p);
 
         FILE *fout = fopen("output.txt", "w");
 
